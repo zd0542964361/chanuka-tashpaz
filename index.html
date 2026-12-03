@@ -323,20 +323,32 @@ function thanks(r){
     <p class="hint">נשתדל למלא את מבוקשכם. חנוכה שמח!</p></div>`;
   scrollTo(0,0);
 }
-function adminLogin(){
+var ADMIN_CODE_KEY="mischakim_admin_code";
+async function doAdminLogin(code, remember){
+  const rows = await rpc("mischakim_results",{p_code:code});
+  if(!rows.length){ const e=new Error("bad"); e.bad=true; throw e; }
+  window._code=code;
+  let del={places:["בני ברק"],targets:{},manual:[]};
+  try{ const s=await rpc("mischakim_delivery_load",{p_code:code}); if(s&&typeof s==="object"){ del={places:(Array.isArray(s.places)&&s.places.length)?s.places:["בני ברק"], targets:s.targets||{}, manual:Array.isArray(s.manual)?s.manual:[]}; } }catch(e){}
+  window._del=del;
+  window._db=rows.map(r=>({first:r.first_name,last:r.last_name,phone:(r.phone||'').startsWith('xl-')?'':r.phone,email:r.email,option:r.option,games:r.games,src:r.source||'ממשק',note:r.note||'',at:new Date(r.created_at).toLocaleString("he-IL")}));
+  if(remember){ try{ localStorage.setItem(ADMIN_CODE_KEY, code); }catch(e){} }
+  admin();
+}
+function forgetAdmin(){ try{ localStorage.removeItem(ADMIN_CODE_KEY); }catch(e){} location.reload(); }
+async function adminLogin(){
   $("bar").style.display="none";
+  let saved=""; try{ saved=localStorage.getItem(ADMIN_CODE_KEY)||""; }catch(e){}
+  if(saved){
+    $("app").innerHTML = `<div class="box adm" style="max-width:420px;margin:40px auto;text-align:center"><h2>🔐 דף התוצאות</h2><p class="hint">מתחבר אוטומטית…</p></div>`;
+    try{ await doAdminLogin(saved, true); return; }catch(e){ if(e&&e.bad){ try{ localStorage.removeItem(ADMIN_CODE_KEY); }catch(_){} } }
+  }
   $("app").innerHTML = `<div class="box adm" style="max-width:420px;margin:40px auto;text-align:center"><h2>🔐 דף התוצאות</h2>
     <p class="hint">הקלידו את הקוד הסודי</p><input id="code" inputmode="numeric" autocomplete="off" style="text-align:center;font-size:22px;letter-spacing:6px">
+    <label style="display:flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;font-size:15px;cursor:pointer"><input type="checkbox" id="remember" checked style="width:18px;height:18px"> זכור אותי במכשיר הזה</label>
     <div class="ferr" id="cerr"></div><button class="send" id="go" style="width:100%;margin-top:10px">כניסה</button></div>`;
-  const go = async () => { $("cerr").textContent=""; try{ const code=$("code").value.trim(); const rows = await rpc("mischakim_results",{p_code:code});
-      if(!rows.length){ $("cerr").textContent="קוד שגוי, או שעוד אין בחירות."; return; }
-      window._code=code;
-      let del={places:["בני ברק"],targets:{},manual:[]};
-      try{ const s=await rpc("mischakim_delivery_load",{p_code:code}); if(s&&typeof s==="object"){ del={places:(Array.isArray(s.places)&&s.places.length)?s.places:["בני ברק"], targets:s.targets||{}, manual:Array.isArray(s.manual)?s.manual:[]}; } }catch(e){}
-      window._del=del;
-      window._db=rows.map(r=>({first:r.first_name,last:r.last_name,phone:(r.phone||'').startsWith('xl-')?'':r.phone,email:r.email,option:r.option,games:r.games,src:r.source||'ממשק',note:r.note||'',at:new Date(r.created_at).toLocaleString("he-IL")}));
-      admin();
-    }catch(e){ $("cerr").textContent="אין חיבור לשרת. נסו שוב."; } };
+  const go = async () => { $("cerr").textContent=""; try{ const code=$("code").value.trim(); const remember=$("remember").checked; await doAdminLogin(code, remember);
+    }catch(e){ $("cerr").textContent = e && e.bad ? "קוד שגוי, או שעוד אין בחירות." : "אין חיבור לשרת. נסו שוב."; } };
   $("go").onclick=go; $("code").addEventListener("keydown",e=>{ if(e.key==="Enter") go(); });
 }
 function admin(keepScroll){
@@ -355,7 +367,7 @@ function admin(keepScroll){
   $("app").innerHTML = `<div class="box adm">
     ${both.length?`<div style="background:#fff4d6;border:1px solid #e0b84a;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:15px">⚠️ <b>לתשומת לב:</b> ${both.join(' ו')} בחרו גם בממשק וגם באקסל, בבחירות שונות. שתי הבחירות מופיעות בשורות נפרדות, ושתיהן נספרות בהזמנה.</div>`:''}
     <h2 style="margin-top:12px">📦 מה להזמין</h2>
-    <p style="text-align:center;margin:6px 0"><button class="ghost" onclick="copyOrder()">📋 העתקת הרשימה לשליחה לסוכן</button> <button class="ghost" onclick="exportXls()">⬇️ אקסל</button></p>
+    <p style="text-align:center;margin:6px 0"><button class="ghost" onclick="copyOrder()">📋 העתקת הרשימה לשליחה לסוכן</button> <button class="ghost" onclick="exportXls()">⬇️ אקסל</button> <button class="ghost" onclick="forgetAdmin()">🔓 שכח קוד במכשיר</button></p>
     <div class="kpis"><div class="kpi"><b>${all.length}</b>בחירות (${all.length-nX-nM} בממשק · ${nX} מהאקסל${nM?` · ${nM} ידני`:''})</div><div class="kpi"><b>${totalItems}</b>משחקים בסך הכל</div><div class="kpi"><b>${order.length}</b>סוגי משחקים</div></div>
     <div class="tblw"><table><tr><th>מס׳</th><th>משחק</th><th>קבוצה</th><th class="q">כמות</th></tr>
       ${order.map(n=>`<tr><td><b>${n}</b></td><td>${GAMES[n][0]}</td><td>${groupOf(+n)}</td><td class="q">${tally[n]}</td></tr>`).join("")}</table></div>
