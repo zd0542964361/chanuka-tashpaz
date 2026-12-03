@@ -339,7 +339,7 @@ function adminLogin(){
     }catch(e){ $("cerr").textContent="אין חיבור לשרת. נסו שוב."; } };
   $("go").onclick=go; $("code").addEventListener("keydown",e=>{ if(e.key==="Enter") go(); });
 }
-function admin(){
+function admin(keepScroll){
   const del = window._del || (window._del={places:["בני ברק"],targets:{},manual:[]});
   const db = window._db || [];
   const manual = (del.manual||[]).map(m=>({_manual:true,_id:m.id,first:m.first||'',last:m.last||'',phone:m.phone||'',email:m.email||'',option:m.option||'',games:(m.games||[]).map(Number),src:'ידני',note:'',at:''}));
@@ -372,7 +372,7 @@ function admin(){
     <p style="text-align:center;margin-top:16px"><button class="ghost" onclick="exportXls()">⬇️ הורדה לאקסל</button>
     <button class="ghost" id="cpb" onclick="copyOrder()">📋 העתקת רשימת ההזמנה</button>
     <button class="ghost" onclick="adminLogin()">🔄 רענון</button></p></div>`;
-  window._all = all; scrollTo(0,0);
+  window._all = all; if(!keepScroll) scrollTo(0,0);
 }
 function pkey(r){ return [r.last,r.first,r.phone].join('|'); }
 function getTarget(r){ const del=window._del; if(r._manual){ const m=(del.manual||[]).find(x=>x.id===r._id); return m?(m.target||''):''; } return del.targets[pkey(r)]||''; }
@@ -381,10 +381,10 @@ function targetSelect(r,i,del){
   const opts=['<option value="">— בחר —</option>'].concat((del.places||[]).map(p=>`<option value="${esc(p)}"${p===cur?' selected':''}>${esc(p)}</option>`)).join('');
   return `<select onchange="setTarget(${i},this.value)" style="font-size:16px;padding:4px;min-width:110px">${opts}</select>`;
 }
-function setTarget(i,v){ const r=window._all[i], del=window._del;
+function setTarget(i,v){ const r=window._all[i], del=window._del; const y=window.scrollY;
   if(r._manual){ const m=(del.manual||[]).find(x=>x.id===r._id); if(m) m.target=v; }
   else { if(v) del.targets[pkey(r)]=v; else delete del.targets[pkey(r)]; }
-  saveDelivery(); admin();
+  saveDelivery(); admin(true); window.scrollTo(0,y);
 }
 // כל מי שלא שויך לתחנה אחרת שייך לתחנת "כללי" (מקום החלוקה הראשי)
 const GENERAL='כללי';
