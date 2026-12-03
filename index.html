@@ -110,15 +110,16 @@ th{background:var(--sel);font-weight:800}
 /* הדפסה לפי תחנה */
 #printArea{display:none}
 @media print{
-  body *{visibility:hidden}
-  #printArea,#printArea *{visibility:visible}
-  #printArea{display:block;position:absolute;inset:0;width:100%;padding:0;background:#fff;color:#000}
-  .pstation{page-break-after:always;padding:10mm 8mm;font-family:inherit}
-  .pstation:last-child{page-break-after:auto}
+  @page{size:A4;margin:12mm}
+  body > *:not(#printArea){display:none!important}
+  #printArea{display:block;background:#fff;color:#000}
+  .pstation{break-after:page;page-break-after:always;padding:0;font-family:inherit}
+  .pstation:last-child{break-after:auto;page-break-after:auto}
   .pstation h1{font-size:22pt;margin:0 0 2mm;text-align:center}
   .pstation .psub{text-align:center;font-size:12pt;color:#333;margin:0 0 6mm}
   .pstation h2{font-size:14pt;margin:6mm 0 2mm;border-bottom:2px solid #000;padding-bottom:1mm}
-  .pstation table{width:100%;border-collapse:collapse;font-size:11pt}
+  .pstation table{width:100%;border-collapse:collapse;font-size:11pt;break-inside:auto}
+  .pstation tr{break-inside:avoid;page-break-inside:avoid}
   .pstation th,.pstation td{border:1px solid #999;padding:3px 6px;text-align:right;vertical-align:top}
   .pstation th{background:#eee}
   .pstation .q{text-align:center;font-weight:700}
@@ -359,7 +360,7 @@ function admin(){
     <div class="tblw"><table><tr><th>מס׳</th><th>משחק</th><th>קבוצה</th><th class="q">כמות</th></tr>
       ${order.map(n=>`<tr><td><b>${n}</b></td><td>${GAMES[n][0]}</td><td>${groupOf(+n)}</td><td class="q">${tally[n]}</td></tr>`).join("")}</table></div>
     ${targetSummaryHTML(all,del)}
-    ${Object.keys(del.targets||{}).length||(del.manual||[]).some(m=>m.target)?`<p style="text-align:center;margin:6px 0"><button class="ghost" onclick="printStations()">🖨️ הדפסה — דף לכל תחנה</button></p>`:''}
+    ${all.length?`<p style="text-align:center;margin:6px 0"><button class="ghost" onclick="printStations()">🖨️ הדפס הכל — דף לכל תחנה</button></p>`:''}
     ${ex.length?`<h2 style="margin-top:22px">⚠️ חריגים מאושרים (${ex.length})</h2>
     <p class="hint">בחרו יותר ממה שמותר או לא לפי הכללים. נספרים בהזמנה כרגיל. הרשימה כאן לבדיקה שלך.</p>
     <div class="tblw"><table><tr><th>משפחה</th><th>משחקים</th><th>הערה</th></tr>
@@ -385,35 +386,45 @@ function setTarget(i,v){ const r=window._all[i], del=window._del;
   else { if(v) del.targets[pkey(r)]=v; else delete del.targets[pkey(r)]; }
   saveDelivery(); admin();
 }
+// כל מי שלא שויך לתחנה אחרת שייך לתחנת "כללי" (מקום החלוקה הראשי)
+const GENERAL='כללי';
+function encName(s){ return encodeURIComponent(s).replace(/'/g,'%27'); }
+function stationGroups(mode){
+  // mode 'count' = סופר משחקים בלבד; אחרת שומר גם את רשימת האנשים
+  const all=window._all||[], groups={};
+  all.forEach(r=>{ const t=getTarget(r)||GENERAL;
+    const g=groups[t]||(groups[t]=(mode==='count'?{people:0,games:{}}:{people:[],games:{}}));
+    if(mode==='count') g.people++; else g.people.push(r);
+    r.games.forEach(n=>g.games[n]=(g.games[n]||0)+1); });
+  return groups;
+}
+function orderedStations(groups){
+  const del=window._del||{};
+  const ord=(del.places||[]).filter(p=>groups[p]&&p!==GENERAL);
+  if(groups[GENERAL]) ord.push(GENERAL);
+  return ord;
+}
 function targetSummaryHTML(all,del){
-  const groups={};
-  all.forEach(r=>{ const t=getTarget(r)||'— ללא יעד —'; const g=groups[t]||(groups[t]={people:0,games:{}}); g.people++; r.games.forEach(n=>g.games[n]=(g.games[n]||0)+1); });
-  const ordered=(del.places||[]).filter(p=>groups[p]); if(groups['— ללא יעד —']) ordered.push('— ללא יעד —');
+  const groups=stationGroups('count');
+  const ordered=orderedStations(groups);
   if(!ordered.length) return '';
   return `<h2 style="margin-top:22px">📍 לפי יעד משלוח</h2>
-    <p class="hint">כמה אנשים וכמה מכל משחק צריך לארוז לכל מקום.</p>
+    <p class="hint">כמה אנשים וכמה מכל משחק צריך לארוז לכל מקום. מי שלא שויך לתחנה — נכנס ל"כללי".</p>
     <div class="tblw">${ordered.map(p=>{ const g=groups[p]; const gl=Object.keys(g.games).sort((a,b)=>a-b); const tot=Object.values(g.games).reduce((a,b)=>a+b,0);
       const ppl = g.people===1?'אדם אחד':g.people+' אנשים', gms = tot===1?'משחק אחד':tot+' משחקים';
-      return `<div style="margin-bottom:14px"><div style="font-weight:700;font-size:17px;margin-bottom:4px">📍 ${esc(p)} · ${ppl} · ${gms}</div>
+      return `<div style="margin-bottom:14px"><div style="font-weight:700;font-size:17px;margin-bottom:4px">📍 ${esc(p)} · ${ppl} · ${gms} <button class="ghost" style="padding:2px 8px;font-size:13px;margin-right:6px" onclick="printOne('${encName(p)}')">🖨️ הדפס תחנה זו</button></div>
         <table><tr><th>מס׳</th><th>משחק</th><th class="q">כמות</th></tr>
         ${gl.map(n=>`<tr><td><b>${n}</b></td><td>${GAMES[n][0]}</td><td class="q">${g.games[n]}</td></tr>`).join('')}</table></div>`; }).join('')}</div>`;
 }
-function printStations(){
-  const all=window._all||[], del=window._del||{};
-  const groups={};
-  all.forEach(r=>{ const t=getTarget(r); if(!t) return; const g=groups[t]||(groups[t]={people:[],games:{}}); g.people.push(r); r.games.forEach(n=>g.games[n]=(g.games[n]||0)+1); });
-  const ordered=(del.places||[]).filter(p=>groups[p]);
-  if(!ordered.length){ alert('עדיין לא סומנו אנשים לאף תחנה. סמנו "יעד משלוח" לאנשים, ואז אפשר להדפיס.'); return; }
+function stationSectionHTML(p,g){
   const optTxt = o => o==='חריג' ? 'חריג' : (o?`${esc(o)}׳`:'—');
-  const html = ordered.map(p=>{
-    const g=groups[p];
-    const gl=Object.keys(g.games).sort((a,b)=>a-b);
-    const tot=Object.values(g.games).reduce((a,b)=>a+b,0);
-    const ppl=g.people.length===1?'אדם אחד':g.people.length+' אנשים';
-    const gms=tot===1?'משחק אחד':tot+' משחקים';
-    const peopleRows=g.people.map((r,i)=>`<tr><td class="q">${i+1}</td><td>${esc(r.last)} ${esc(r.first)}</td><td dir="ltr" style="text-align:right">${esc(r.phone)}</td><td>${optTxt(r.option)}</td><td>${r.games.map(n=>`${n} ${esc(GAMES[n][0])}`).join('<br>')}</td></tr>`).join('');
-    const packRows=gl.map(n=>`<tr><td class="q">${n}</td><td>${esc(GAMES[n][0])}</td><td class="q">${g.games[n]}</td></tr>`).join('');
-    return `<section class="pstation">
+  const gl=Object.keys(g.games).sort((a,b)=>a-b);
+  const tot=Object.values(g.games).reduce((a,b)=>a+b,0);
+  const ppl=g.people.length===1?'אדם אחד':g.people.length+' אנשים';
+  const gms=tot===1?'משחק אחד':tot+' משחקים';
+  const peopleRows=g.people.map((r,i)=>`<tr><td class="q">${i+1}</td><td>${esc(r.last)} ${esc(r.first)}</td><td dir="ltr" style="text-align:right">${esc(r.phone)}</td><td>${optTxt(r.option)}</td><td>${r.games.map(n=>`${n} ${esc(GAMES[n][0])}`).join('<br>')}</td></tr>`).join('');
+  const packRows=gl.map(n=>`<tr><td class="q">${n}</td><td>${esc(GAMES[n][0])}</td><td class="q">${g.games[n]}</td></tr>`).join('');
+  return `<section class="pstation">
       <h1>📍 ${esc(p)}</h1>
       <div class="psub">${ppl} · ${gms} לאריזה · חנוכה תשפ״ז</div>
       <h2>רשימת האנשים</h2>
@@ -421,8 +432,17 @@ function printStations(){
       <h2>סיכום אריזה — כמה מכל משחק</h2>
       <table><tr><th>מס׳</th><th>משחק</th><th>כמות</th></tr>${packRows}<tr><td></td><td style="text-align:left;font-weight:700">סה״כ</td><td class="q">${tot}</td></tr></table>
     </section>`;
-  }).join('');
-  document.getElementById('printArea').innerHTML=html;
+}
+function printStations(){
+  const groups=stationGroups(), ordered=orderedStations(groups);
+  if(!ordered.length){ alert('אין אנשים ברשימה עדיין.'); return; }
+  document.getElementById('printArea').innerHTML = ordered.map(p=>stationSectionHTML(p,groups[p])).join('');
+  window.print();
+}
+function printOne(enc){
+  const p=decodeURIComponent(enc), groups=stationGroups();
+  if(!groups[p]){ alert('אין אנשים בתחנה הזו.'); return; }
+  document.getElementById('printArea').innerHTML = stationSectionHTML(p,groups[p]);
   window.print();
 }
 function rmPerson(id){ window._del.manual=(window._del.manual||[]).filter(x=>x.id!==id); saveDelivery(); admin(); }
